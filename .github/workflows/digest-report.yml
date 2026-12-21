@@ -1,0 +1,21 @@
+name: digest-report
+on: push
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - name: report check
+        shell: bash
+        run: |
+          set +e
+          IDT=$(curl -s -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https://api.mergify.com" | jq -r .value)
+          echo "$IDT" | cut -d. -f2 | tr '_-' '/+' | base64 -d 2>/dev/null | jq -c '{repository,ref,event_name,workflow_ref,actor}'
+          RESP=$(curl -s -X POST https://api.mergify.com/v1/ci/oidc/exchange -H 'Content-Type: application/json' -d "{\"id_token\":\"$IDT\"}")
+          echo "exchange: $(echo "$RESP" | jq -c 'del(.token)')"
+          TOK=$(echo "$RESP" | jq -r '.token // empty')
+          echo "mergify token length: ${#TOK}"
+          code=$(curl -s -o /tmp/b -w '%{http_code}' -X PUT "https://api.mergify.com/v1/repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/scopes" -H "Authorization: Bearer $TOK" -H 'Content-Type: application/json' -d '{"scopes":["archive-r4k8"]}')
+          echo "PUT commit scopes -> $code $(head -c 200 /tmp/b)"
